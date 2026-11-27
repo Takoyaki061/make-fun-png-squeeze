@@ -283,8 +283,6 @@ function pairsOf(row, seen, stamp) {
 const SCREEN = { level: 6, memLevel: 8, strategy: constants.Z_DEFAULT_STRATEGY };
 
 // Screen every form/filter choice with a full zlib level 6 pass; return the winner.
-// (A per-row proxy cost was tried and dropped: it ranks brute force best by construction,
-// yet a fixed filter beats brute on the full stream for several of these screenshots.)
 function screen(rgba, width, height) {
   let best = null;
   for (const form of formsOf(rgba)) {
@@ -300,7 +298,8 @@ function screen(rgba, width, height) {
 }
 
 // Build the filtered stream for one form under one filter choice.
-const BRUTE_CONTEXT = 32768;
+// Only the minimum-sum and distinct-pairs heuristics pick per-row filters now; the
+// per-row deflate-search ('brute') branch was removed with the choice in round 2.
 function filtered(samples, width, height, bpp, choice) {
   const stride = width * bpp;
   const raw = new Uint8Array(height * (stride + 1));
@@ -317,14 +316,10 @@ function filtered(samples, width, height, bpp, choice) {
       filterRow(choice, cur, prev, bpp, raw.subarray(at + 1, at + 1 + stride));
       continue;
     }
-    const before = raw.subarray(Math.max(0, at - BRUTE_CONTEXT), at);
     let type = 0, best = Infinity;
     for (let t = 0; t < 5; t++) {
       filterRow(t, cur, prev, bpp, trial[t].subarray(1));
-      let c;
-      if (choice === 'minsum') c = signedSum(trial[t].subarray(1));
-      else if (choice === 'pairs') c = pairsOf(trial[t].subarray(1), seen, ++stamp);
-      else c = deflateSync(trial[t], before.length === 0 ? { level: 4, memLevel: 9 } : { level: 4, memLevel: 9, dictionary: before }).length;
+      const c = choice === 'minsum' ? signedSum(trial[t].subarray(1)) : pairsOf(trial[t].subarray(1), seen, ++stamp);
       if (c < best) { best = c; type = t; }
     }
     raw.set(trial[type], at);
